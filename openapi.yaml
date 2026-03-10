@@ -1,0 +1,279 @@
+openapi: 3.0.3
+info:
+  title: 企业知识库 Agent API
+  description: |
+    企业级 RAG 知识库 Agent 系统 API 文档
+    
+    功能特性：
+    - 智能问答（SSE 流式响应）
+    - 文档上传与处理
+    - 任务状态查询
+  version: 1.0.0
+  contact:
+    name: Enterprise KB Agent Team
+
+servers:
+  - url: http://localhost:8080
+    description: 本地开发环境
+  - url: http://localhost:8080/api/v1
+    description: API v1 基础路径
+
+tags:
+  - name: 系统
+    description: 系统相关接口
+  - name: 对话
+    description: 智能问答相关接口
+  - name: 文档
+    description: 文档上传与管理接口
+
+paths:
+  /health:
+    get:
+      tags:
+        - 系统
+      summary: 健康检查
+      description: 检查服务运行状态
+      operationId: healthCheck
+      responses:
+        '200':
+          description: 服务正常运行
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/v1/chat:
+    post:
+      tags:
+        - 对话
+      summary: 智能对话
+      description: |
+        与知识库 Agent 进行对话，采用 Server-Sent Events 实现流式响应。
+        
+        **注意**：此接口返回 `text/event-stream` 格式，非标准 JSON。
+      operationId: chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+            examples:
+              example1:
+                summary: 示例请求
+                value:
+                  query: "什么是企业知识库？"
+      responses:
+        '200':
+          description: SSE 流式响应
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  event: message
+                  data: "企业知识库是一个"
+                  
+                  event: message
+                  data: "集中存储和管理"
+                  
+                  event: message
+                  data: "企业知识的系统。"
+        '400':
+          description: 无效的请求参数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "无效的请求参数"
+        '500':
+          description: 创建对话流失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "创建对话流失败"
+
+  /api/v1/upload:
+    post:
+      tags:
+        - 文档
+      summary: 文件上传
+      description: |
+        上传文档到知识库进行异步处理。
+        
+        支持格式：PDF、Word、TXT 等文本文件
+        
+        文件将被发送到 Kafka 队列进行异步处理，返回 task_id 用于查询处理状态。
+      operationId: uploadFile
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 上传的文件
+            encoding:
+              file:
+                contentType: application/pdf, application/msword, text/plain
+      responses:
+        '200':
+          description: 文件上传成功，返回任务ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              example:
+                task_id: "550e8400-e29b-41d4-a716-446655440000"
+        '400':
+          description: 无法获取上传的文件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "无法获取上传的文件"
+        '500':
+          description: 服务器内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                readError:
+                  summary: 文件读取错误
+                  value:
+                    error: "无法读取文件内容"
+                serializeError:
+                  summary: 序列化错误
+                  value:
+                    error: "消息序列化失败"
+                kafkaError:
+                  summary: Kafka 发送失败
+                  value:
+                    error: "文件处理任务创建失败"
+
+  /api/v1/task/{task_id}:
+    get:
+      tags:
+        - 文档
+      summary: 查询任务状态
+      description: 查询文件上传后的处理状态
+      operationId: getTaskStatus
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          description: 任务唯一标识符（上传接口返回）
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStatusResponse'
+              examples:
+                pending:
+                  summary: 等待处理
+                  value:
+                    task_id: "550e8400-e29b-41d4-a716-446655440000"
+                    status: "pending"
+                processing:
+                  summary: 正在处理
+                  value:
+                    task_id: "550e8400-e29b-41d4-a716-446655440000"
+                    status: "processing"
+                completed:
+                  summary: 处理完成
+                  value:
+                    task_id: "550e8400-e29b-41d4-a716-446655440000"
+                    status: "completed"
+                failed:
+                  summary: 处理失败
+                  value:
+                    task_id: "550e8400-e29b-41d4-a716-446655440000"
+                    status: "failed"
+
+components:
+  schemas:
+    ChatRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          description: 用户提问内容
+          minLength: 1
+          example: "什么是企业知识库？"
+
+    ChatResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: AI 回复内容（流式片段）
+
+    UploadResponse:
+      type: object
+      properties:
+        task_id:
+          type: string
+          format: uuid
+          description: 任务唯一标识符
+          example: "550e8400-e29b-41d4-a716-446655440000"
+
+    TaskStatusResponse:
+      type: object
+      properties:
+        task_id:
+          type: string
+          format: uuid
+          description: 任务唯一标识符
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        status:
+          type: string
+          description: 任务处理状态
+          enum:
+            - pending
+            - processing
+            - completed
+            - failed
+          example: "pending"
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: 错误信息
+          example: "无效的请求参数"
+
+  responses:
+    BadRequest:
+      description: 请求参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    InternalServerError:
+      description: 服务器内部错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

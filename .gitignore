@@ -1,0 +1,29 @@
+# Go build files
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go binary
+/server
+
+# Environment variables
+.env
+
+# Log files
+*.log
+
+# Node.js dependencies
+/frontend/node_modules
+
+# Frontend build output
+/frontend/dist
+
+# IDE settings
+.idea/
+.vscode/
+
+# OS-specific
+.DS_Store
+Thumbs.db

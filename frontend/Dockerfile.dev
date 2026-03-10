@@ -1,0 +1,15 @@
+FROM node:20-slim
+WORKDIR /app
+
+# 复制 package 文件
+COPY package.json package-lock.json ./
+
+# 仅设置 registry 为淘宝镜像源（这是最核心且有效的配置）
+RUN npm config set registry https://registry.npmmirror.com
+
+# 安装依赖
+RUN npm install
+
+COPY . .
+
+CMD ["npm", "run", "dev", "--", "--host"]
